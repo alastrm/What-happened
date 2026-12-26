@@ -25,11 +25,22 @@ pub struct Event {
     pub source_event_id: u32,
     pub source_record_id: String,
     pub metadata: Value,
-    pub kind: &'static str,
-    pub source: &'static str,
+    pub kind: String,
+    pub source: String,
 }
 impl Event {
     pub fn identity(&self) -> String {
+        if self.source != "windows_event_log" {
+            return serde_json::json!([
+                self.source,
+                self.kind,
+                self.source_record_id,
+                self.occurred_at,
+                self.metadata["role"],
+                self.metadata["direction"]
+            ])
+            .to_string();
+        }
         serde_json::json!([
             self.source,
             self.channel,
@@ -81,6 +92,7 @@ pub struct Gap {
     pub source_key: String,
     pub detected_at: String,
     pub reason_code: String,
+    pub started_at: Option<String>,
 }
 
 #[derive(Clone, Serialize, Debug, PartialEq)]
@@ -105,6 +117,8 @@ impl Status {
         self.state = if self.storage_error || self.sources.iter().all(|s| s.state == "unavailable")
         {
             "unavailable"
+        } else if self.sources.iter().all(|s| s.state == "paused") {
+            "paused"
         } else if self.sources.iter().all(|s| s.state == "recording") {
             "recording"
         } else if self

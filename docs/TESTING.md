@@ -1,5 +1,30 @@
 # Validation and acceptance
 
+## M2 Windows smoke
+
+1. Build the release from README and open the window. Verify four source states in Source coverage, including USB and Core Audio. A source marked recording has registered successfully. Verify delivery separately.
+2. Close the window. Measure the existing PID and its WebView2 children after settling. Use the tray's Open action and confirm that the PID and history remain. Launch the executable again and confirm only one recorder. Quit using the tray and verify exit.
+3. Plug in and unplug a harmless USB peripheral with the window closed. Open history and filter Devices. Compare the two transitions and the reported names and identifiers. An interface may be the only identifier on removal.
+4. Change the default playback and recording endpoints where alternatives exist. Restore the originals. Filter Audio and compare the direction, role and previous/current endpoints. Availability and removal are separate from route changes.
+5. Pause and repeat an available physical change. Resume and verify a timed gap and no corresponding paused notification. Quit while paused and restart to verify the durable pause state. Normal startup can backfill Windows logs outside an intentional pause.
+6. Confirm Start with Windows is unchecked on a fresh user profile. Enable and disable it in the tray and check the What Happened entry in HKCU\Software\Microsoft\Windows\CurrentVersion\Run. Leave the original preference in place. Starting the release with --background exercises the exact configured arguments without signing out.
+7. Run the sampler in tools/measure_idle.py against the release PID for both window states. Record duration, working set and unique memory, CPU denominator, and WebView2 process count. Report Resource Monitor or OS sampling limitations.
+
+```powershell
+cargo test --manifest-path src-tauri/Cargo.toml --bin what-happened windows_native_registration -- --ignored --nocapture
+```
+
+This opt-in test registers actual PnP and Core Audio subscriptions. Automated migration, persistence and deduplication tests use isolated databases or constructed notifications. Hardware transitions are verified independently.
+
+### M2 results on Windows build 26300
+
+Standard-user token, Rust GNU 1.100.1 and WebView2 159.0.4402.78. Formatting, Clippy with warnings denied, TypeScript check, ESLint, six Vitest tests and the desktop release build passed. The default Rust suite passed 16 tests. The six opt-in `windows_` tests passed, including the temporary autostart registry round trip, native USB and audio registration, a USB instance ID and name lookup on an existing interface, Event Log high-water resume and preserved M1 replay without duplicates (17 System and 2 Application rows). The USB callback's physical arrival and removal still require a free peripheral. No USB device or Windows log entry was fabricated.
+
+- A release launch with --background had no WebView2 children. Two real Windows playback changes (headphones to speakers and back) produced six rows with one change per Windows role and named previous/current endpoints. The original output was restored. Input changes and physical audio removal remain to be exercised.
+- A second launch exited successfully and opened the history in the original PID. The release UI displayed the persisted audio details and recording status. Pause survived explicit Quit and relaunch. Resume returned to recording and persisted four bounded gap rows. The eight-cycle worker restart test also passed, with clean SQLite integrity checks.
+- Closing the visible window left recording active in the same process and released all six WebView2 processes. A subsequent launch rebuilt the window on that same PID and showed the recorded audio events and pause gaps. The window's Quit action stopped the process. See [idle samples](PERFORMANCE.md#m2-background-monitoring--2026-12-26).
+- The existing user's autostart remained disabled. The registry test uses a temporary entry and removes it. The release --background launch exercises the startup argument. A real sign-out/sign-in cycle and the shell notification-area menu clicks remain manual checks.
+
 ## WebView2 verification · 2026-12-24
 
 The standard tests now check that development and packaged document origins cannot be interchanged, reject non-local destinations and unexpected paths, and verify the packaged window configuration. Run the separate blank control and full application sequentially, with no other What Happened? instance. See [measurements](PERFORMANCE.md) for the sampler, workload and limitations.

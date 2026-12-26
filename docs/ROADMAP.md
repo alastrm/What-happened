@@ -12,18 +12,20 @@ Complete in sequence; do not implement future milestones automatically. A checke
 - [x] Add testing documentation, run available checks; perform real Windows smoke and restart/resume tests or mark them still required.
 - [x] Record development commands, known limitations and actual tested platforms in README.
 
-2026-12-24 · Native imports, a live Application warning compared against Windows, strict resume, limit gaps, app restart, event details and nearby filtering verified on Windows build 26300. See [validation notes](TESTING.md) and [performance results](PERFORMANCE.md). Reliability follow-up remains open for WebView2 network activity, total working set, real restricted-permission testing and MSVC validation. No M2 work has started.
+2026-12-24 · Native imports, a live Application warning compared against Windows, strict resume, limit gaps, app restart, event details and nearby filtering verified on Windows build 26300. See [validation notes](TESTING.md) and [performance results](PERFORMANCE.md). Reliability follow-up remains open for WebView2 network activity, total working set, real restricted-permission testing and MSVC validation. M2 verification is tracked below.
 
 Exit condition: on Windows, normal user can run the app, see actual selected Windows log entries, observe a new matching entry after start, filter/select it, close/reopen and see retained, nonduplicated records. Prove source health, permissions and retention behavior. If current runner is not Windows, complete portable implementation/tests but leave Windows acceptance unchecked.
 
 ## M2 — Background + devices/audio
-- [ ] Tray, single-instance behavior, open/hide/quit and explicit recording state.
-- [ ] User opt-in autostart; pause/resume and visible intentional gaps.
-- [ ] Native device attach/remove and selected device failures, bounded identity metadata.
+- [x] Tray, single-instance behavior, close-to-background and explicit recording state. Same-PID reopening and explicit Quit verified. Shell tray menu clicks remain in the Windows checklist.
+- [x] User opt-in autostart, durable pause/resume and visible intentional gaps. Registry round trip and background launch verified.
+- [ ] Native device attach/remove with bounded identity metadata.
 - [ ] Audio endpoint and default route changes.
 - [ ] Validate identity matching and standard-user operation on physical Windows hardware.
 
 Exit: plug/unplug a harmless USB device and change output endpoint; events persist with real IDs where available. Closing to tray records; Quit stops; second launch doesn't double collectors.
+
+M2 implements USB and Core Audio notifications. Real default output changes were captured in the background and the USB instance ID/name lookup passed. Full hardware acceptance remains open for USB hotplug, default input changes and audio availability/removal. See [M2 Windows smoke](TESTING.md#m2-windows-smoke) and [resource measurements](PERFORMANCE.md).
 
 ## M3 — Processes, network, performance
 - [ ] Choose and validate standard-user process lifecycle approach; distinguish exit from crash.

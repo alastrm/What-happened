@@ -1,6 +1,6 @@
 # What Happened?
 
-Local, searchable history of selected Windows Event Log records. M1 uses Tauri 2, Rust, SQLite, React, TypeScript and Vite. Recording runs while the application is open. Closing the window ends collection.
+Local, searchable history of selected Windows Event Log records, USB connections and Windows audio endpoint changes. Close the window to release the interface and keep recording from the notification area. Use What Happened? in the tray to Open, Pause or Resume, or Quit.
 
 ## Run on Windows x64
 
@@ -20,7 +20,7 @@ npm.cmd run tauri -- build --no-bundle
 .\src-tauri\target\release\what-happened.exe
 ```
 
-Keep WebView2Loader.dll next to the executable if generated. Run one instance at a time. Development and packaged desktop runs share the same per-user history. The executable requires no development server.
+Keep WebView2Loader.dll next to the executable if generated. A second launch activates the existing instance. Development and packaged desktop runs share the same per-user history. The executable requires no development server.
 
 For the local GNU validation environment only, if the ignored .tools directory is present, use this process-local setup before the commands above. It makes no persistent PATH changes.
 
@@ -34,11 +34,18 @@ $env:CARGO_PROFILE_DEV_INCREMENTAL = 'false'
 
 For browser development, `npm run fixture` starts a labeled sample preview on localhost port 1420. It uses only in-memory synthetic rows. Normal browser mode does not read the PC. The desktop never switches to samples on error.
 
+## Background recording
+
+**Start with Windows** in the tray is off by default. Enabling it registers this executable for the current Windows user and starts it in the tray at sign-in. Disable it before moving the executable. Development and release use the same application identity.
+
+Pausing stops all four sources and survives Quit and relaunch. Resume saves a visible gap and establishes a new Event Log boundary. USB and audio changes are collected as Windows reports them while recording. Their history cannot be recovered after a pause or while the app is stopped.
+
 ## Investigate
 
 Open **Source coverage** for per-channel status, last successful connection or write, and gaps detected in the selected interval. Timeline defaults to today in local time. Choose a start and exclusive end, category, severity or literal provider/title/event ID search, then **Apply**. Counts cover the entire applied date range. Select an event for UTC and local times, source identity and a nearby time window. **Refresh** loads the newest page after changes.
 
-- System and Application levels 1–3, plus four selected System lifecycle entries. No incident inference or dedicated device, process or audio monitoring.
+- System and Application levels 1–3, plus four selected System lifecycle entries. USB uses Windows USB device-interface notifications. Core Audio tracks endpoints and default input/output by Windows role. Windows may report separate roles for one switch.
+- Device names and identifiers are best effort and stored locally. Disconnects may only have an interface identifier if Windows no longer exposes the device properties.
 - First connection or reset reads up to 24 hours, oldest match first, capped at 2,500 per channel. A limit gap means newer entries may have been skipped. Subsequent runs resume from committed bookmarks when available.
 - The history lives in `%LOCALAPPDATA%\local.whathappened.desktop\history.sqlite3`, including adjacent SQLite WAL files. Data is local and unencrypted. Treat it as private. Event time retention is 30 days or 100,000 rows, cleaned periodically. No raw event XML, localized message body or command line is retained.
 - The UI uses bundled assets and local IPC. WebView2 runs InPrivate and receives a low-memory hint while the window is unfocused. It can still create local runtime files and external connections. These were observed even with a blank page. Do not rely on this build for strict network isolation. See [network and memory evidence](docs/PERFORMANCE.md).

@@ -75,8 +75,8 @@ pub fn normalize(xml: &str, channel: &str, ingested: i64) -> Option<Event> {
         channel: channel.into(),
         source_event_id: event_id.into(),
         source_record_id: record.to_string(),
-        kind: "windows.event",
-        source: "windows_event_log",
+        kind: "windows.event".into(),
+        source: "windows_event_log".into(),
         metadata: json!({"level":level,"publisherPid":publisher,"activityId":activity}),
     })
 }

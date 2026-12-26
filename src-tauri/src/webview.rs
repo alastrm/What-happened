@@ -19,7 +19,7 @@ fn local_document(url: &Url, dev: bool) -> bool {
         && matches!(url.path(), "/" | "/index.html")
 }
 
-pub fn open(app: &tauri::App) -> tauri::Result<()> {
+pub fn open(app: &tauri::AppHandle) -> tauri::Result<()> {
     let view = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
         .on_navigation(|url| local_document(url, tauri::is_dev()))
         .on_new_window(|_, _| NewWindowResponse::Deny)

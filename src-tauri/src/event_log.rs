@@ -165,6 +165,7 @@ pub struct Subscription {
     key: &'static str,
     remaining: Option<usize>,
     ready: bool,
+    resume_cutoff: Option<i64>,
 }
 impl Subscription {
     pub fn signal(&self) -> HANDLE {
@@ -174,10 +175,23 @@ impl Subscription {
         self.ready = true
     }
 
+    pub fn boundary(key: &str) -> Option<Checkpoint> {
+        let result = query(key, "*").ok()?;
+        let batch = next(*result, 1).ok()?;
+        let event = **batch.first()?;
+        bookmark(event, parse(event, key).ok().map(|e| e.identity())).ok()
+    }
+
     pub fn open(db: &Connection, key: &'static str) -> Result<Self> {
+        let (_, resume_cutoff) = db::recording_state(db)?;
         let saved = db::checkpoint(db, key)?;
-        let remaining = saved.as_ref().map_or(Some(2500), |m| m.remaining);
-        let b = if let Some(m) = saved {
+        let future = resume_cutoff.is_some() && saved.as_ref().is_none_or(|m| m.xml.is_empty());
+        let remaining = if future {
+            None
+        } else {
+            saved.as_ref().map_or(Some(2500), |m| m.remaining)
+        };
+        let b = if let Some(m) = saved.filter(|_| !future) {
             verify(key, &m)?;
             // SAFETY: the XML is borrowed only during creation of this independent handle.
             Some(unsafe {
@@ -186,7 +200,9 @@ impl Subscription {
         } else {
             None
         };
-        let flags = if b.is_some() {
+        let flags = if future {
+            EvtSubscribeToFutureEvents
+        } else if b.is_some() {
             EvtSubscribeStartAfterBookmark
         } else {
             EvtSubscribeStartAtOldestRecord
@@ -220,6 +236,7 @@ impl Subscription {
             key,
             remaining,
             ready: true,
+            resume_cutoff,
         })
     }
 
@@ -264,7 +281,13 @@ impl Subscription {
             match parse(**h, self.key) {
                 Ok(e) => {
                     anchor = Some(e.identity());
-                    events.push(e)
+                    if self.resume_cutoff.is_none_or(|cutoff| {
+                        e.occurred_at
+                            .parse::<chrono::DateTime<chrono::Utc>>()
+                            .is_ok_and(|t| t.timestamp_millis() > cutoff)
+                    }) {
+                        events.push(e);
+                    }
                 }
                 Err(Failure::Invalid) => {
                     anchor = None;
@@ -286,6 +309,30 @@ impl Subscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "uses a real Windows System log as a resume boundary"]
+    fn windows_pause_boundary_omits_history() {
+        let mut db = db::open(std::path::Path::new(":memory:")).unwrap();
+        assert!(db::toggle_pause(&mut db, now(), [None, None]).unwrap());
+        let boundary = Subscription::boundary("System").expect("read current System boundary");
+        let end = now();
+        assert!(!db::toggle_pause(&mut db, end, [Some(boundary), None]).unwrap());
+        let mut source = Subscription::open(&db, "System").unwrap();
+        for _ in 0..10 {
+            if !source.step(&mut db).unwrap() {
+                break;
+            }
+        }
+        let old: i64 = db
+            .query_row(
+                "SELECT count(*) FROM events WHERE occurred_at_ms<=?",
+                [end],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(old, 0);
+    }
     #[test]
     #[ignore = "reads real local logs into an in-memory database"]
     fn windows_limited_restart() {

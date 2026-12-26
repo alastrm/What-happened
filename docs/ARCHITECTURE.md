@@ -85,9 +85,15 @@ Use official references (SOURCES.md), test actual API calls on Windows. The M1 i
 - Readers run on blocking threads using independent read-only connections. WAL with FULL synchronous commits, SQLite default automatic WAL checkpointing, bounded cleanup every minute. Health changes emit recorder-status-changed. The UI keeps a one-minute status watchdog and reuses unchanged state. Writes emit coalesced change hints at most once per 400 ms. The UI refreshes an initially empty database and offers manual refresh while investigating.
 - No application diagnostic files. Status exposes bounded categories and Windows error numbers. No localized publisher message is requested. Only allowlisted System metadata is kept. If the exact native implementation is blocked in the current environment, make the failure explicit and implement/test independent components.
 
+## M2 Windows sources and lifetime
+
+The tray lives for the duration of the app. Closing the window destroys the WebView, and the existing process recreates it on Open. Explicit Quit cancels and joins the recorder. The sign-in flag starts without a window. Per-user autostart is opt-in.
+
+USB registers GUID_DEVINTERFACE_USB_DEVICE with Configuration Manager and resolves display properties only for notified devices. Core Audio uses an MTA on the writer thread with IMMNotificationClient, and reads six initial default endpoints without generating baseline events. Each callback copies bounded data to one sync_channel and signals the existing writer event. Batches retain up to 64 normalized rows, retry storage failures, and record overflow. Successful subscriptions do not poll. Registration failures retry after 60 seconds. No driver management is performed.
+
+One SQLite transaction saves the pause transition or the new resume bookmarks and four gap intervals. Event rows also honor a persistent source-time cutoff at resume. Native callbacks missed during pause or process downtime cannot be recovered. M1 rows retain the original sources and provenance through the forward-only migration.
+
 ## Later source choices (validate APIs before implementation)
-- Devices: Configuration Manager notifications (CM_Register_Notification), optionally device inventory for identity; start with small device classes. Correlate instance/interface identities cautiously.
-- Audio: Core Audio endpoint notifications (IMMNotificationClient); track direction/role and default endpoint change.
 - Process lifecycle: evaluate ETW vs limited snapshot strategy and standard-user access. No command lines. Prefer ETW if practical; clearly disclose missed short-lived processes if using snapshots.
 - Network: interface state notifications (IP Helper); only connectivity/interface changes, no traffic content/SSID unless a clear user-facing need.
 - Performance: PDH/native counters at low sampling cadence (e.g. 2s), emit sustained anomalies/cooldowns only; don't persist every sample. Standard-user counters/privileges must be verified.

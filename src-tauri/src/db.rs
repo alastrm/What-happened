@@ -18,8 +18,12 @@ pub fn open(path: &Path) -> Result<Connection> {
     db.pragma_update(None, "synchronous", "FULL")?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     match tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? {
-        0 => tx.execute_batch(include_str!("../migrations/001.sql"))?,
-        1 => (),
+        0 => {
+            tx.execute_batch(include_str!("../migrations/001.sql"))?;
+            tx.execute_batch(include_str!("../migrations/002.sql"))?;
+        }
+        1 => tx.execute_batch(include_str!("../migrations/002.sql"))?,
+        2 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     tx.commit()?;
@@ -59,15 +63,7 @@ pub fn commit(
 ) -> Result<()> {
     let tx = db.transaction()?;
     let time = now();
-    for event in events {
-        let ms = event
-            .occurred_at
-            .parse::<DateTime<Utc>>()
-            .map_err(|_| rusqlite::Error::InvalidQuery)?
-            .timestamp_millis();
-        tx.prepare_cached("INSERT INTO events(occurred_at_ms,occurred_at,ingested_at_ms,category,severity,title,provider,channel,source_event_id,source_record_id,metadata_json,dedup_key)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(dedup_key) DO NOTHING")?.execute(params![ms,event.occurred_at,time,event.category,event.severity,event.title,event.provider,event.channel,event.source_event_id,event.source_record_id,event.metadata.to_string(),event.identity()])?;
-    }
+    insert_events(&tx, events, time)?;
     for reason in gaps {
         tx.execute(
             "INSERT INTO collection_gaps(source_key,detected_at_ms,reason_code) VALUES(?,?,?)",
@@ -86,6 +82,83 @@ pub fn commit(
         )?;
     }
     tx.commit()
+}
+
+fn insert_events(tx: &rusqlite::Transaction<'_>, events: &[Event], time: i64) -> Result<()> {
+    for event in events {
+        let ms = event
+            .occurred_at
+            .parse::<DateTime<Utc>>()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?
+            .timestamp_millis();
+        tx.prepare_cached("INSERT INTO events(occurred_at_ms,occurred_at,ingested_at_ms,category,severity,title,provider,channel,source_event_id,source_record_id,metadata_json,dedup_key,source,kind)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(dedup_key) DO NOTHING")?.execute(params![ms,event.occurred_at,time,event.category,event.severity,event.title,event.provider,event.channel,event.source_event_id,event.source_record_id,event.metadata.to_string(),event.identity(),event.source,event.kind])?;
+    }
+    Ok(())
+}
+
+pub fn commit_notifications(db: &mut Connection, events: &[Event], gaps: u8) -> Result<()> {
+    let tx = db.transaction()?;
+    let time = now();
+    insert_events(&tx, events, time)?;
+    for (i, key) in ["USB", "Core Audio"].into_iter().enumerate() {
+        if gaps & (1 << i) != 0 {
+            tx.execute("INSERT INTO collection_gaps(source_key,detected_at_ms,reason_code) VALUES(?,?,'notification_queue_overflow')",params![key,time])?;
+        }
+    }
+    tx.commit()
+}
+
+pub fn recording_state(db: &Connection) -> Result<(Option<i64>, Option<i64>)> {
+    db.query_row(
+        "SELECT paused_at_ms,resumed_at_ms FROM recorder_state",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+}
+
+pub fn toggle_pause(
+    db: &mut Connection,
+    time: i64,
+    boundaries: [Option<Checkpoint>; 2],
+) -> Result<bool> {
+    let tx = db.transaction()?;
+    let (paused, previous_resume) = recording_state(&tx)?;
+    if let Some(start) = paused {
+        let end = time.max(start).max(previous_resume.unwrap_or(time));
+        tx.execute(
+            "UPDATE recorder_state SET paused_at_ms=NULL,resumed_at_ms=?",
+            [end],
+        )?;
+        for (key, mark) in ["System", "Application"].into_iter().zip(boundaries) {
+            if let Some(mark) = mark {
+                tx.execute(
+                    "INSERT OR REPLACE INTO collector_checkpoints VALUES(?,?,?,?,?,?)",
+                    params![
+                        key,
+                        VERSION,
+                        mark.xml,
+                        Option::<i64>::None,
+                        mark.anchor,
+                        end
+                    ],
+                )?;
+            } else {
+                tx.execute(
+                    "DELETE FROM collector_checkpoints WHERE source_key=?",
+                    [key],
+                )?;
+                tx.execute("INSERT INTO collection_gaps(source_key,detected_at_ms,reason_code) VALUES(?,?,'resume_boundary_unavailable')",params![key,end])?;
+            }
+        }
+        for key in ["System", "Application", "USB", "Core Audio"] {
+            tx.execute("INSERT INTO collection_gaps(source_key,detected_at_ms,reason_code,started_at_ms) VALUES(?,?,'intentional_pause',?)",params![key,end,start])?;
+        }
+    } else {
+        tx.execute("UPDATE recorder_state SET paused_at_ms=?", [time])?;
+    }
+    tx.commit()?;
+    Ok(paused.is_none())
 }
 
 pub fn caught_up(db: &Connection, key: &str) -> Result<()> {
@@ -126,8 +199,8 @@ fn row(r: &Row) -> Result<Event> {
         source_record_id: r.get(10)?,
         metadata: serde_json::from_str(&r.get::<_, String>(11)?)
             .map_err(|_| rusqlite::Error::InvalidQuery)?,
-        kind: "windows.event",
-        source: "windows_event_log",
+        kind: r.get(14)?,
+        source: r.get(13)?,
     })
 }
 
@@ -159,7 +232,7 @@ pub fn list(db: &Connection, f: Filter) -> ApiResult<Page> {
         || term.contains('\0')
         || !matches!(
             f.category.as_deref(),
-            None | Some("applications" | "system")
+            None | Some("applications" | "system" | "devices" | "audio")
         )
         || !matches!(
             f.severity.as_deref(),
@@ -194,7 +267,7 @@ pub fn list(db: &Connection, f: Filter) -> ApiResult<Page> {
         sql.push_str(" AND severity=?6");
     }
     if !term.is_empty() {
-        sql.push_str(" AND (title LIKE ?8 ESCAPE '!' OR source_event_id=?7)");
+        sql.push_str(" AND (title LIKE ?8 ESCAPE '!' OR (source='windows_event_log' AND source_event_id=?7) OR (source<>'windows_event_log' AND source_record_id LIKE ?8 ESCAPE '!'))");
     }
     sql.push_str(" ORDER BY occurred_at_ms DESC,id DESC LIMIT ?9");
     let exact_id = term.parse::<u32>().ok().filter(|n| n.to_string() == term);
@@ -252,12 +325,13 @@ pub fn summary(db: &Connection, from: DateTime<Utc>, to: DateTime<Utc>) -> ApiRe
 
 pub fn gaps(db: &Connection, from: DateTime<Utc>, to: DateTime<Utc>) -> ApiResult<Vec<Gap>> {
     let (a, b) = bounds(Some(from), Some(to))?;
-    let mut stmt=db.prepare("SELECT source_key,detected_at_ms,reason_code FROM collection_gaps WHERE detected_at_ms>=? AND detected_at_ms<? ORDER BY detected_at_ms DESC,id DESC LIMIT 50").map_err(|_|"storage")?;
+    let mut stmt=db.prepare("SELECT source_key,detected_at_ms,reason_code,started_at_ms FROM collection_gaps WHERE detected_at_ms>=? AND coalesce(started_at_ms,detected_at_ms)<? ORDER BY detected_at_ms DESC,id DESC LIMIT 50").map_err(|_|"storage")?;
     stmt.query_map([a, b], |r| {
         Ok(Gap {
             source_key: r.get(0)?,
             detected_at: iso(r.get(1)?),
             reason_code: r.get(2)?,
+            started_at: r.get::<_, Option<i64>>(3)?.map(iso),
         })
     })
     .map_err(|_| "storage")?

@@ -23,6 +23,11 @@ The initial implementation plan was designed against official references below. 
 - Bounded buffers [EvtRender](https://learn.microsoft.com/en-us/windows/win32/api/winevt/nf-winevt-evtrender)
 - winevt.h API index: https://learn.microsoft.com/en-us/windows/win32/api/winevt/
 
+## M2 collectors
+- [Configuration Manager callbacks](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_register_notification) and [USB device interface](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/guid-devinterface-usb-device).
+- [IMMNotificationClient](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nn-mmdeviceapi-immnotificationclient) and [endpoint registration](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-immdeviceenumerator-registerendpointnotificationcallback).
+- [Tauri tray](https://v2.tauri.app/learn/system-tray/), [autostart](https://v2.tauri.app/plugin/autostart/), and [single instance](https://v2.tauri.app/plugin/single-instance/).
+
 ## Later collectors
 - CM_Register_Notification (PnP notification): https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_register_notification
 - For audio, network, ETW, performance counters: verify official Microsoft Learn APIs and permission requirements in their respective milestone before choosing implementation. No promise that every source is accessible to a standard user.

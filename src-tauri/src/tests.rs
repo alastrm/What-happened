@@ -267,3 +267,50 @@ fn recover_interrupted_transaction() {
         "ok"
     );
 }
+
+#[test]
+fn pause_is_durable_and_writes_bounded_gaps_on_resume() {
+    let scratch = crate::performance::Scratch::new();
+    let mut db = open(scratch.path()).unwrap();
+    commit(&mut db, "System", &[event()], Some(&mark()), &[]).unwrap();
+    assert!(toggle_pause(&mut db, 1000, [None, None]).unwrap());
+    drop(db);
+    let mut db = open(scratch.path()).unwrap();
+    assert_eq!(recording_state(&db).unwrap(), (Some(1000), None));
+    assert!(!toggle_pause(&mut db, 2000, [Some(mark()), None]).unwrap());
+    assert_eq!(recording_state(&db).unwrap(), (None, Some(2000)));
+    assert!(checkpoint(&db, "System").unwrap().is_some());
+    assert!(checkpoint(&db, "Application").unwrap().is_none());
+    assert_eq!(list(&db, Default::default()).unwrap().items.len(), 1);
+    let from = chrono::DateTime::from_timestamp_millis(1200).unwrap();
+    let to = chrono::DateTime::from_timestamp_millis(1800).unwrap();
+    let rows = gaps(&db, from, to).unwrap();
+    assert_eq!(rows.len(), 4);
+    assert!(
+        rows.iter()
+            .all(|row| row.reason_code == "intentional_pause" && row.started_at == Some(iso(1000)))
+    );
+}
+
+#[test]
+fn migration_preserves_existing_m1_source_identity() {
+    let scratch = crate::performance::Scratch::new();
+    let db = rusqlite::Connection::open(scratch.path()).unwrap();
+    db.execute_batch(include_str!("../migrations/001.sql"))
+        .unwrap();
+    db.execute_batch("INSERT INTO events VALUES(1,1000,'1970-01-01T00:00:01.000Z',1001,'system','info','Example','Publisher','System',12,'32','{}','legacy')").unwrap();
+    drop(db);
+    let mut db = open(scratch.path()).unwrap();
+    let before = detail(&db, "1").unwrap();
+    assert_eq!(before.source, "windows_event_log");
+    let mut device = event();
+    device.source = "device_notification".into();
+    device.kind = "usb.connected".into();
+    device.category = "devices".into();
+    commit_notifications(&mut db, &[device], 1).unwrap();
+    let filter = Filter {
+        category: Some("devices".into()),
+        ..Default::default()
+    };
+    assert_eq!(list(&db, filter).unwrap().items[0].kind, "usb.connected");
+}

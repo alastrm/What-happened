@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export const categories = ["system", "applications"] as const;
+export const categories = ["system", "applications", "devices", "audio"] as const;
 export const severities = [
   "critical",
   "error",
@@ -11,7 +11,7 @@ export const severities = [
 ] as const;
 type Category = (typeof categories)[number];
 type Severity = (typeof severities)[number];
-type Health = "recording" | "starting" | "degraded" | "unavailable" | "stopped";
+type Health = "recording" | "starting" | "degraded" | "unavailable" | "stopped" | "paused";
 export interface Entry {
   id: string;
   occurredAt: string;
@@ -23,12 +23,21 @@ export interface Entry {
   channel: string;
   sourceEventId: number;
   sourceRecordId: string;
-  source: "windows_event_log";
-  kind: "windows.event";
+  source: "windows_event_log" | "device_notification" | "audio_endpoint";
+  kind: string;
   metadata: {
-    publisherPid: number | null;
-    level: number | null;
-    activityId: string | null;
+    deviceName?: string | null;
+    deviceClass?: string | null;
+    endpointState?: string;
+    direction?: string;
+    role?: string;
+    previousKnown?: boolean;
+    previousId?: string | null;
+    previousName?: string | null;
+    currentId?: string | null;
+    publisherPid?: number | null;
+    level?: number | null;
+    activityId?: string | null;
   };
 }
 export interface Status {
@@ -55,6 +64,7 @@ export interface Gap {
   sourceKey: string;
   detectedAt: string;
   reasonCode: string;
+  startedAt?: string | null;
 }
 export interface Range {
   from: string;
@@ -76,6 +86,8 @@ export interface Page {
   nextCursor: Cursor | null;
 }
 export interface Api {
+  toggleRecording?(): Promise<void>;
+  quit?(): Promise<void>;
   status(): Promise<Status>;
   summary(range: Range): Promise<Summary>;
   gaps(range: Range): Promise<Gap[]>;
@@ -84,6 +96,8 @@ export interface Api {
   subscribe(fn: () => void, statusChanged: () => void): Promise<() => void>;
 }
 export const native: Api = {
+  toggleRecording: () => invoke("toggle_recording"),
+  quit: () => invoke("quit_app"),
   status: () => invoke("get_recorder_status"),
   summary: (range) => invoke("get_summary", { ...range }),
   gaps: (range) => invoke("get_collection_gaps", { ...range }),

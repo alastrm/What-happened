@@ -63,15 +63,23 @@ function Evidence({ event: e, nearby }: { event: Entry; nearby: () => void }) {
           "Local time": stamp(e.occurredAt),
           "Source time (UTC)": e.occurredAt,
           "Ingested (UTC)": e.ingestedAt,
-          Source: "Windows Event Log",
-          Channel: e.channel,
-          Provider: e.provider,
-          "Event ID": e.sourceEventId,
-          "Record ID": e.sourceRecordId,
+          Source: e.source === "windows_event_log" ? "Windows Event Log" : e.provider,
           Severity: e.severity,
-          "Source level": e.metadata.level,
-          "Publisher PID": e.metadata.publisherPid,
-          "Activity ID": e.metadata.activityId,
+          ...(e.source === "windows_event_log" ? {
+            Channel: e.channel, Provider: e.provider, "Event ID": e.sourceEventId,
+            "Record ID": e.sourceRecordId, "Source level": e.metadata.level,
+            "Publisher PID": e.metadata.publisherPid, "Activity ID": e.metadata.activityId,
+          } : {
+            "Device or endpoint ID": e.sourceRecordId || "None",
+            "Device name": e.metadata.deviceName,
+            ...(e.metadata.deviceClass ? { "Device class": e.metadata.deviceClass } : {}),
+            ...(e.metadata.direction ? {
+              Direction: e.metadata.direction, Role: e.metadata.role,
+              "Previous endpoint": e.metadata.previousKnown ? e.metadata.previousName ?? e.metadata.previousId ?? "None" : "Unknown",
+              "Current endpoint": e.metadata.deviceName ?? e.metadata.currentId ?? "None",
+            } : {}),
+            ...(e.metadata.endpointState ? { State: e.metadata.endpointState } : {}),
+          }),
         }).map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
@@ -79,13 +87,13 @@ function Evidence({ event: e, nearby }: { event: Entry; nearby: () => void }) {
           </div>
         ))}
       </dl>
-      <p>
+      {e.source === "windows_event_log" && <p>
         The publisher PID identifies the reporting process. The affected process
         is unknown.
-      </p>
+      </p>}
 
       <p>
-        Within about five minutes, across both channels. Timing alone does not
+        Within about five minutes, across recorded sources. Timing alone does not
         establish a cause.
       </p>
     </aside>
@@ -106,8 +114,7 @@ function Coverage({
       <summary>Source coverage{hasGaps ? " · Gaps recorded" : ""}</summary>
       <p>
         Selected System and Application warnings, errors and critical events,
-        plus selected system lifecycle entries. Recording ends when the app
-        closes.
+        plus USB and Core Audio changes received while recording. Closing the window keeps recording. Use the tray menu to pause or quit.
       </p>
       <p>
         First import covers up to 24 hours and 2,500 entries per channel.
@@ -123,13 +130,13 @@ function Coverage({
         </p>
       ))}
       <p>
-        Latest gaps detected in this range (up to 50). Missing interval unknown.
+        Latest gaps overlapping this range (up to 50). Some gaps have unknown bounds.
       </p>
       {gaps.length ? (
         gaps.map((g, i) => (
           <div key={i}>
             {stamp(g.detectedAt)} · {g.sourceKey} ·{" "}
-            {g.reasonCode.replaceAll("_", " ")}
+            {g.reasonCode.replaceAll("_", " ")}{g.startedAt && ` · From ${stamp(g.startedAt)} to ${stamp(g.detectedAt)}`}
           </div>
         ))
       ) : (
@@ -145,6 +152,8 @@ function Coverage({
 
 export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
   const [form, setForm] = useState(() => today());
+  const [recordingError, setRecordingError] = useState(false);
+  const [quitError, setQuitError] = useState(false);
   const [filter, setFilter] = useState(() => query(form));
   const [history, setHistory] = useState<(Cursor | undefined)[]>([]);
   const [data, setData] = useState<{
@@ -300,9 +309,25 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
           {status?.storageError && " · Storage unavailable"}
           {last && <small>Last success {stamp(last)}</small>}
         </div>
+        {!demo && api.toggleRecording && (
+          <button
+            disabled={!status || status.storageError || status.state === "starting"}
+            onClick={() => {
+              setRecordingError(false);
+              void api.toggleRecording?.().catch(() => setRecordingError(true));
+            }}
+          >
+            {status?.state === "paused" ? "Resume recording" : "Pause recording"}
+          </button>
+        )}
         <button onClick={() => navigate({ ...filter, cursor: undefined })}>
           {changed ? "Updates available · Refresh" : "Refresh"}
         </button>
+        {!demo && api.quit && (
+          <button onClick={() => void api.quit?.().catch(() => setQuitError(true))}>
+            Quit
+          </button>
+        )}
       </header>
       {statusError && (
         <p role="alert">Cannot read recorder status. Retrying…</p>
@@ -312,6 +337,8 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
           Live notifications unavailable. Refresh to check for changes.
         </p>
       )}
+      {recordingError && <p role="alert">Could not change the recording state.</p>}
+      {quitError && <p role="alert">Could not quit the application.</p>}
       <Coverage
         status={status}
         gaps={data?.gaps ?? []}
@@ -438,7 +465,7 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
                   <span>
                     {e.title}
                     <small>
-                      {e.category} · Record {e.sourceRecordId}
+                      {e.category}{e.source === "windows_event_log" ? ` · Record ${e.sourceRecordId}` : ` · ${e.provider}`}
                     </small>
                   </span>
                 </button>

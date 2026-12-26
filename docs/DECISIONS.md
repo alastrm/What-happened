@@ -25,5 +25,8 @@ Record changes below instead of silently drifting from the user request.
 | D019 | 2026-12-20 · Keep the Tauri manifest and omit redundant native GNU endfile injection | GCC 16.2 emitted two manifests. Keep Common Controls v6 and avoid global compiler modifications. |
 | D020 | 2026-12-24 · Restrict web content to the local document and IPC, use InPrivate and pass no extra browser switches | Keep runtime protections. Distinguish app content from WebView2 background connections with a blank control. Avoid global policies or unsupported browser flags. |
 | D021 | 2026-12-24 · Use the WebView2 low memory hint while unfocused | Reduce inactive working set without suspending the UI or interrupting recording. Report unique and summed resident memory separately. |
+| D022 | M2 destroys its window on close and retains the tray and writer | Open or a second launch creates a fresh WebView. Tauri single-instance and autostart plugins keep process and sign-in behavior within Windows user scope. |
+| D023 | SQLite schema 2 persists recorder pause and resume boundaries | Save a timed gap for each source. Resume uses current Event Log high-water bookmarks and a timestamp cutoff. If a boundary is unavailable, start that channel with future events and disclose the gap. |
+| D024 | PnP and Core Audio callbacks feed a 256-notice queue | Keep work off callback threads. Resolve only notified identities, batch writes, and show overflow as a coverage gap. Default routes are tracked independently by direction and Windows role. |
 
 Amend with date, rationale, considered alternatives and user decision if relevant. Defaults above are design choices, not measured implementation facts.

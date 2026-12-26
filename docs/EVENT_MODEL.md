@@ -74,6 +74,12 @@ The concrete DTOs in src/ipc.ts and src-tauri/src/domain.rs narrow the proposals
 - Summary includes hasHistory and hasGaps for the whole retained database. Counts use the requested time interval alone. Gap results are the latest 50 detections in that interval. Start and end of missing coverage are unknown. Gaps expire after 30 days or 10,000 rows. Source state includes lastSuccessAt and lastErrorCode. Command failures use short codes such as storage, invalid_filter and not_found.
 - The System level 4 allowlist consists of Microsoft-Windows-Kernel-General 12/13 and EventLog 6005/6006. Other selected records use generic titles. Application events receive no inferred crash attribution.
 
+## M2 contract additions
+
+Schema 2 persists source and kind with defaults for existing rows, the recorder's pause/resume state and optional gap start. USB and audio use devices and audio categories. The sourceRecordId field carries the discovered USB instance ID or interface path, or the Core Audio endpoint ID on notification rows. Native rows do not display an Event Log record number. Metadata includes the notified USB interface and resolved name or class when present. Audio defaults include direction, role, previous endpoint if known and current endpoint if present. Notification occurrence time is the UTC callback observation time. No audio content is read.
+
+A pause gap has a start and detectedAt equal to its recorded resume boundary. The list returns intersecting intervals. An active pause is exposed by recorder status before a completed gap exists.
+
 ## Incident model (M4 only)
 Incident: id, rule_id, rule_version, start/end UTC, title, explanation, confidence enum (possible / supported / uncertain), created_at, status; join table incident_events(incident_id,event_id,role).
 - Facts, hypotheses and missing evidence are distinct.

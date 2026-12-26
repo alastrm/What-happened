@@ -71,8 +71,8 @@ fn benchmark_history() {
                     source_event_id: i % 1000,
                     source_record_id: i.to_string(),
                     metadata: serde_json::json!({"publisherPid":42,"level":3,"activityId":null}),
-                    kind: "windows.event",
-                    source: "windows_event_log",
+                    kind: "windows.event".into(),
+                    source: "windows_event_log".into(),
                 }
             })
             .collect::<Vec<_>>();

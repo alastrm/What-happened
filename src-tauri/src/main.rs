@@ -5,6 +5,8 @@ mod desktop;
 pub mod domain;
 #[cfg(windows)]
 mod event_log;
+#[cfg(windows)]
+mod native;
 pub mod normalize;
 #[cfg(test)]
 mod performance;

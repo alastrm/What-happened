@@ -1,5 +1,17 @@
 # M1 reliability and performance
 
+## M2 background monitoring · 2026-12-26
+
+Windows build 26300 x64, Intel i5-13450HX with 16 logical processors, WebView2 159.0.4402.78, standard-user GNU release. The sampler followed the same desktop PID before and after closing the window. CPU values below use percentage of total machine capacity and sampled process CPU deltas. RSS is the summed working set. Unique is resident memory not shared with other processes.
+
+In the 60.08-second window-open interval, ending with the window minimized, CPU was 0.275% for the whole process tree and 0.023% for the Rust host. Average RSS was 354.17 MiB, including 319.34 MiB across six WebView2 processes. Total unique resident memory averaged 81.82 MiB. Database and WAL sizes stayed fixed at 176,128 and 20,632 bytes. The Rust host had no observed external connection. WebView2 retained external port 443 connections in all 13 snapshots. The minutes sampled here do not characterize peak memory under sustained event load.
+
+Closing the window retained the recorder PID. All six previously observed WebView2 processes exited and no children remained. Starting with --background also created no WebView2 processes. See [M2 smoke results](TESTING.md#m2-results-on-windows-build-26300) for real audio and pause/resume evidence.
+
+The same process sampled for 60.02 seconds after close used 35.40 MiB average RSS, 4.82 MiB unique resident memory and 6.64 MiB private committed memory. No CPU increment was measurable and none of the 13 samples had a WebView2 process or an external TCP connection. The database, WAL and data directory sizes stayed fixed. The post-close working set exceeded the 30 MiB goal.
+
+A fresh --background launch averaged 21.41 MiB RSS, 2.57 MiB unique resident memory and 3.43 MiB private commit over 30.02 seconds. It met the 10–30 MiB working-set range. Seven samples showed no WebView2 processes or external TCP connections, CPU stayed below the measurement resolution, and the database and empty WAL did not grow.
+
 ## WebView2 follow-up · 2026-12-24
 
 The repeat run was shortened on request. A separate 20-second interval after warm-up provided five samples, not a completed five-minute comparison. The collector averaged 12.23 MiB RSS and no measurable CPU. Desktop CPU averaged 0.0243% of the machine. Combined RSS fell from 365.96 to 99.86 MiB (mean 145.22, including 100.70 WebView2). At 60 seconds in the parent run it was still 365.96 MiB. Focus was uncontrolled. This transition is consistent with working-set trimming, not proof of sustained usage under 150 MiB or of leak freedom. Average unique memory was 31.50 MiB and private commit 271.18 MiB. DB/WAL stayed at 69,632/148,352 bytes. Directory size rose by 1,310,720 bytes. No host or collector external connections were observed. WebView2 had established external connections to port 443 in 5/5 samples (peak four). No UDP endpoints or sampling errors were reported.
