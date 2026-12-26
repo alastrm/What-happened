@@ -1,0 +1,22 @@
+[package]
+name = "what-happened"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chrono = {version="0.4",features= ["serde"] }
+roxmltree = "0.21"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+tauri = { version = "2", features = [] }
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_EventLog", "Win32_System_Threading", "Win32_Security"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

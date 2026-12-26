@@ -1,0 +1,33 @@
+{
+  "name": "what-happened",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host localhost --port 1420 --strictPort",
+    "fixture": "npm run dev -- --mode fixture",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "build": "npm run typecheck && vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5.9",
+    "vite": "^7",
+    "vitest": "^4",
+    "typescript-eslint": "^8",
+    "eslint": "^9",
+    "@eslint/js": "^9",
+    "@testing-library/react": "^16",
+    "jsdom": "^27"
+  }
+}
