@@ -1,5 +1,23 @@
 # M1 reliability and performance
 
+## Explorer queries · 2026-12-27
+
+Windows x64 build 26300, GNU release with custom-protocol. The isolated 100,000-event WAL file occupied 60,436,480 bytes after checkpointing. The harness below checks every ID over 2,000 pages and verifies a histogram total of 100,000. Each standalone case has 50 reads. Results exclude IPC, layout and concurrent UI reads.
+
+| Read | Median ms | P95 ms |
+|---|---:|---:|
+| All pages | 2.490 | 3.506 |
+| Last 100 pages | 2.394 | 2.837 |
+| First page | 2.304 | 3.598 |
+| Rare severity | 2.571 | 2.846 |
+| Category | 2.234 | 2.522 |
+| Provider | 5.286 | 5.608 |
+| No text match | 127.160 | 146.822 |
+| Summary | 24.272 | 29.792 |
+| Histogram | 20.121 | 22.677 |
+
+The original full-range GROUP BY histogram reached 869.826 ms P95 during concurrent compilation. A separate run without compilation measured 173.728 ms. The final default path reuses one prepared count statement over at most 480 disjoint severity/time ranges on the existing covering index. No new writes or indexes. Category and text histogram filters still use grouped reads, with no separate latency claim. The no-match search remains near 150 ms. A concurrent write can affect individual counts before manual refresh. No new idle CPU or memory sample was taken for this UI change.
+
 ## M2 background monitoring · 2026-12-26
 
 Windows build 26300 x64, Intel i5-13450HX with 16 logical processors, WebView2 159.0.4402.78, standard-user GNU release. The sampler followed the same desktop PID before and after closing the window. CPU values below use percentage of total machine capacity and sampled process CPU deltas. RSS is the summed working set. Unique is resident memory not shared with other processes.

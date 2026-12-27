@@ -44,7 +44,7 @@ Exit: controlled native events show accurate timestamps, no false claims, bounde
 Exit: events can be linked to transparent possible explanations; uncertain cases are left uncertain.
 
 ## M5 — Export, polish and release
-- [ ] UI reference-driven visual design (owner to provide/choose references).
+- [x] Reference-driven [event explorer](UI.md) and English/Russian settings brought forward at owner request. M3 scope unchanged.
 - [ ] Local settings: retention, pause, clear history confirmation, redacted export preview and explicit destination.
 - [ ] JSON/CSV diagnostic export for selected interval; no raw/secrets by default; inspect before sharing.
 - [ ] Windows 10/11 build matrix/manual checks as available; package installer, verify updater/ signing requirements separately. No remote update check by default.

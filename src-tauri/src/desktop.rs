@@ -376,6 +376,10 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 #[tauri::command]
+async fn histogram(state: Managed<'_>, filter: Filter) -> ApiResult<Vec<(u32, String, u32)>> {
+    read(state, move |db| db::histogram(db, filter)).await
+}
+#[tauri::command]
 async fn list_events(state: Managed<'_>, filter: Filter) -> ApiResult<Page> {
     read(state, move |db| db::list(db, filter)).await
 }
@@ -438,6 +442,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            tray::get_language,
+            tray::set_language,
+            histogram,
             get_recorder_status,
             toggle_recording,
             quit_app,

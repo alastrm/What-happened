@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { App, today } from "./App";
+import { locale } from "./locale";
 import { fixture } from "./fixture";
 import type { Api } from "./ipc";
 
@@ -22,14 +23,14 @@ it("keeps the demo label and filters, inspects and clears results", async () => 
   expect(screen.getByText(/not your PC/)).toBeTruthy();
   const search = screen.getByLabelText("Search");
   fireEvent.change(search, { target: { value: "Sample Service" } });
-  fireEvent.click(screen.getByText("Apply"));
+  fireEvent.click(screen.getByLabelText("Apply"));
   const item = await screen.findByText(/Sample Service · Event 0$/);
   fireEvent.click(item);
   expect(await screen.findByText("Publisher PID")).toBeTruthy();
   fireEvent.change(search, { target: { value: "nothing here" } });
-  fireEvent.click(screen.getByText("Apply"));
+  fireEvent.click(screen.getByLabelText("Apply"));
   expect(await screen.findByText(/No events match/)).toBeTruthy();
-  fireEvent.click(screen.getByText(/Clear · Today/));
+  fireEvent.click(screen.getByLabelText(/Clear · Today/));
   expect(await screen.findByText(/Sample Service · Event 0$/)).toBeTruthy();
   expect(screen.getByText(/not your PC/)).toBeTruthy();
 });
@@ -131,4 +132,46 @@ it("computes local calendar boundaries independently across DST", () => {
       (next.getTimezoneOffset() - new Date(2026, 2, 8).getTimezoneOffset()) *
         60000,
   );
+});
+
+it("localizes generated titles without translating identifiers", async () => {
+  const e = await fixture.detail("60");
+  const ru = locale("ru");
+  expect(ru.title(e)).toBe("Пример события · Sample Service · Событие 0");
+  expect(
+    ru.title({
+      ...e,
+      source: "audio_endpoint",
+      kind: "audio.default_changed",
+      metadata: { direction: "input", role: "console", deviceName: "Mic A" },
+    }),
+  ).toBe("Смена основного устройства ввода (Консоль) · Mic A");
+  expect(ru.reason("access_denied")).toBe("Доступ запрещён");
+  expect(ru.reason("windows_42")).toContain("windows_42");
+});
+it("counts all matching pages and keeps selection on language change", async () => {
+  const range = { from: "2000-01-01", to: "2100-01-01" };
+  expect(
+    (await fixture.histogram(range)).reduce((sum, c) => sum + c[2], 0),
+  ).toBe(60);
+  const histogram = vi.fn(fixture.histogram);
+  const save = vi.fn(async () => {});
+  render(<App api={{ ...fixture, histogram, setLanguage: save }} demo />);
+  fireEvent.click(await screen.findByText(/Sample Service · Event 0$/));
+  await screen.findByText("Publisher PID");
+  const dialog = document.querySelector("dialog")!;
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.change(screen.getByLabelText("Language"), {
+    target: { value: "ru" },
+  });
+  expect(await screen.findByText("PID поставщика")).toBeTruthy();
+  expect(save).toHaveBeenCalledWith("ru");
+  expect(histogram).toHaveBeenCalledOnce();
+  expect(document.querySelectorAll(".bin.active")).toHaveLength(1);
 });

@@ -42,7 +42,9 @@ Pausing stops all four sources and survives Quit and relaunch. Resume saves a vi
 
 ## Investigate
 
-Open **Source coverage** for per-channel status, last successful connection or write, and gaps detected in the selected interval. Timeline defaults to today in local time. Choose a start and exclusive end, category, severity or literal provider/title/event ID search, then **Apply**. Counts cover the entire applied date range. Select an event for UTC and local times, source identity and a nearby time window. **Refresh** loads the newest page after changes.
+Open **Source coverage** for per-channel status, last successful connection or write, and gaps detected in the selected interval. Timeline defaults to today in local time. Use the date button for a start and exclusive end. Category and severity apply immediately. Press Enter for provider, stored title or event ID search. The histogram follows the applied filters across all pages. Counts cover the entire applied date range. Select an event for UTC and local times, source identity and a nearby time window. **Refresh** loads the newest page after changes.
+
+Select **Settings → Language** or **Настройки → Язык** in the sidebar for English or Russian. The initial desktop language follows Windows, with English fallback. The setting also controls the tray. See the [explorer guide and screenshots](docs/UI.md).
 
 - System and Application levels 1–3, plus four selected System lifecycle entries. USB uses Windows USB device-interface notifications. Core Audio tracks endpoints and default input/output by Windows role. Windows may report separate roles for one switch.
 - Device names and identifiers are best effort and stored locally. Disconnects may only have an interface identifier if Windows no longer exposes the device properties.

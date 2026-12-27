@@ -108,3 +108,7 @@ One SQLite transaction saves the pause transition or the new resume bookmarks an
 - Escape text in React, cap message and metadata sizes, use parameterized SQL and validated pagination/payload limits. Do not store raw XML by default; it may contain PII. Keep only allowlisted fields. Show source details without exposing arbitrary file content.
 - Logging may include provider/ID and error category but not raw event payload, full user paths, arguments, tokens or sensitive identifiers.
 - Windows build prerequisites: Rust MSVC, Microsoft C++ Build Tools with desktop C++, WebView2 runtime, Node LTS/npm. Windows native compilation and manual verification on Windows are required before release; do not claim a Linux/macOS build proves Windows FFI.
+
+## Event explorer
+
+The chart uses a read-only SQLite aggregation, a bounded typed IPC result and a single cached chart for the applied filters. Opening Settings or switching language does not reload history. The native tray and the webview share a Rust-owned per-user language preference. The design adds no background workers or timers. See [UI behavior](UI.md) and [IPC](EVENT_MODEL.md).

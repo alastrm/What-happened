@@ -314,3 +314,65 @@ fn migration_preserves_existing_m1_source_identity() {
     };
     assert_eq!(list(&db, filter).unwrap().items[0].kind, "usb.connected");
 }
+
+#[test]
+fn histogram_ignores_page_and_respects_filters() {
+    let mut db = memory();
+    let batch = [
+        event(),
+        normalize(&XML.replace("4567Z", "4568Z"), "System", 0).unwrap(),
+    ];
+    commit(&mut db, "System", &batch, Some(&mark()), &[]).unwrap();
+    let at = chrono::DateTime::parse_from_rfc3339(&batch[0].occurred_at)
+        .unwrap()
+        .timestamp_millis();
+    let mut f = Filter {
+        from: chrono::DateTime::from_timestamp_millis(at - 95),
+        to: chrono::DateTime::from_timestamp_millis(at + 1),
+        limit: Some(1),
+        search: Some("%_".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        histogram(
+            &db,
+            serde_json::from_str(&format!(
+                r#"{{"from":"{}","to":"{}"}}"#,
+                iso(at),
+                iso(at + 1)
+            ))
+            .unwrap()
+        )
+        .unwrap(),
+        [(0, "warning".into(), 2)]
+    );
+    assert_eq!(
+        histogram(
+            &db,
+            Filter {
+                from: f.from,
+                to: chrono::DateTime::from_timestamp_millis(at),
+                ..Default::default()
+            }
+        )
+        .unwrap()
+        .len(),
+        0
+    );
+    assert_eq!(
+        histogram(
+            &db,
+            Filter {
+                from: f.from,
+                to: f.to,
+                severity: Some("error".into()),
+                ..Default::default()
+            }
+        )
+        .unwrap()
+        .len(),
+        0
+    );
+    f.category = Some("system".into());
+    assert_eq!(histogram(&db, f).unwrap(), [(95, "warning".into(), 2)]);
+}

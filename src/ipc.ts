@@ -1,7 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export const categories = ["system", "applications", "devices", "audio"] as const;
+export const categories = [
+  "system",
+  "applications",
+  "devices",
+  "audio",
+] as const;
 export const severities = [
   "critical",
   "error",
@@ -10,8 +15,9 @@ export const severities = [
   "unknown",
 ] as const;
 type Category = (typeof categories)[number];
-type Severity = (typeof severities)[number];
-type Health = "recording" | "starting" | "degraded" | "unavailable" | "stopped" | "paused";
+export type Severity = (typeof severities)[number];
+type Health =
+  "recording" | "starting" | "degraded" | "unavailable" | "stopped" | "paused";
 export interface Entry {
   id: string;
   occurredAt: string;
@@ -85,7 +91,12 @@ export interface Page {
   items: Entry[];
   nextCursor: Cursor | null;
 }
+export type Language = "en" | "ru";
+export type Cell = [number, Severity, number];
 export interface Api {
+  language?(): Promise<Language>;
+  setLanguage?(language: Language): Promise<void>;
+  histogram(filter: Filter): Promise<Cell[]>;
   toggleRecording?(): Promise<void>;
   quit?(): Promise<void>;
   status(): Promise<Status>;
@@ -96,6 +107,9 @@ export interface Api {
   subscribe(fn: () => void, statusChanged: () => void): Promise<() => void>;
 }
 export const native: Api = {
+  language: () => invoke("get_language"),
+  setLanguage: (language) => invoke("set_language", { language }),
+  histogram: (filter) => invoke("histogram", { filter }),
   toggleRecording: () => invoke("toggle_recording"),
   quit: () => invoke("quit_app"),
   status: () => invoke("get_recorder_status"),

@@ -1,5 +1,16 @@
-import { Fragment, useEffect, useRef, useState } from "react";
 import {
+  Fragment,
+  memo,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  type Cell,
+  type Language,
+  type Range,
   categories,
   severities,
   type Api,
@@ -12,6 +23,8 @@ import {
   type Summary,
 } from "./ipc";
 
+import { locale, systemLanguage } from "./locale";
+import { Icon, Inspector, Histogram } from "./Explorer";
 const local = (date: Date) =>
   new Date(date.getTime() - date.getTimezoneOffset() * 60000)
     .toISOString()
@@ -28,15 +41,6 @@ export function today(d = new Date()) {
     severity: "",
   };
 }
-const stamp = (time: string) =>
-  new Date(time).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "long",
-  });
-const day = (e: Entry) =>
-  new Date(e.occurredAt).toLocaleDateString(undefined, { dateStyle: "full" });
-const clock = (e: Entry) =>
-  new Date(e.occurredAt).toLocaleTimeString(undefined, { hour12: false });
 type Form = ReturnType<typeof today>;
 function query(form: Form): Filter {
   const from = new Date(form.from),
@@ -52,104 +56,6 @@ function query(form: Form): Filter {
   };
 }
 
-function Evidence({ event: e, nearby }: { event: Entry; nearby: () => void }) {
-  return (
-    <aside aria-label="Event details">
-      <h2>Event details</h2>
-      <h3>{e.title}</h3>
-      <button onClick={nearby}>Show nearby events</button>
-      <dl>
-        {Object.entries({
-          "Local time": stamp(e.occurredAt),
-          "Source time (UTC)": e.occurredAt,
-          "Ingested (UTC)": e.ingestedAt,
-          Source: e.source === "windows_event_log" ? "Windows Event Log" : e.provider,
-          Severity: e.severity,
-          ...(e.source === "windows_event_log" ? {
-            Channel: e.channel, Provider: e.provider, "Event ID": e.sourceEventId,
-            "Record ID": e.sourceRecordId, "Source level": e.metadata.level,
-            "Publisher PID": e.metadata.publisherPid, "Activity ID": e.metadata.activityId,
-          } : {
-            "Device or endpoint ID": e.sourceRecordId || "None",
-            "Device name": e.metadata.deviceName,
-            ...(e.metadata.deviceClass ? { "Device class": e.metadata.deviceClass } : {}),
-            ...(e.metadata.direction ? {
-              Direction: e.metadata.direction, Role: e.metadata.role,
-              "Previous endpoint": e.metadata.previousKnown ? e.metadata.previousName ?? e.metadata.previousId ?? "None" : "Unknown",
-              "Current endpoint": e.metadata.deviceName ?? e.metadata.currentId ?? "None",
-            } : {}),
-            ...(e.metadata.endpointState ? { State: e.metadata.endpointState } : {}),
-          }),
-        }).map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{v ?? "Unknown"}</dd>
-          </div>
-        ))}
-      </dl>
-      {e.source === "windows_event_log" && <p>
-        The publisher PID identifies the reporting process. The affected process
-        is unknown.
-      </p>}
-
-      <p>
-        Within about five minutes, across recorded sources. Timing alone does not
-        establish a cause.
-      </p>
-    </aside>
-  );
-}
-
-function Coverage({
-  status,
-  gaps,
-  hasGaps,
-}: {
-  status?: Status;
-  gaps: Gap[];
-  hasGaps: boolean;
-}) {
-  return (
-    <details>
-      <summary>Source coverage{hasGaps ? " · Gaps recorded" : ""}</summary>
-      <p>
-        Selected System and Application warnings, errors and critical events,
-        plus USB and Core Audio changes received while recording. Closing the window keeps recording. Use the tray menu to pause or quit.
-      </p>
-      <p>
-        First import covers up to 24 hours and 2,500 entries per channel.
-        History expires after 30 days or 100,000 events.
-      </p>
-      {status?.sources.map((s) => (
-        <p key={s.sourceKey}>
-          <strong>
-            {s.sourceKey} · {s.state}
-          </strong>{" "}
-          {s.lastErrorCode} · Last successful connection or write{" "}
-          {s.lastSuccessAt ? stamp(s.lastSuccessAt) : "unknown"}
-        </p>
-      ))}
-      <p>
-        Latest gaps overlapping this range (up to 50). Some gaps have unknown bounds.
-      </p>
-      {gaps.length ? (
-        gaps.map((g, i) => (
-          <div key={i}>
-            {stamp(g.detectedAt)} · {g.sourceKey} ·{" "}
-            {g.reasonCode.replaceAll("_", " ")}{g.startedAt && ` · From ${stamp(g.startedAt)} to ${stamp(g.detectedAt)}`}
-          </div>
-        ))
-      ) : (
-        <p>
-          {hasGaps
-            ? "Gaps were detected outside this range."
-            : "No reported gaps in this range."}
-        </p>
-      )}
-    </details>
-  );
-}
-
 export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
   const [form, setForm] = useState(() => today());
   const [recordingError, setRecordingError] = useState(false);
@@ -157,12 +63,14 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
   const [filter, setFilter] = useState(() => query(form));
   const [history, setHistory] = useState<(Cursor | undefined)[]>([]);
   const [data, setData] = useState<{
+    cells: Cell[];
+    range: Range;
     page: Page;
     summary: Summary;
     gaps: Gap[];
   }>();
   const [status, setStatus] = useState<Status>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [statusError, setStatusError] = useState(false);
   const [notificationError, setNotificationError] = useState(false);
@@ -171,6 +79,7 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
   const [busy, setBusy] = useState(true);
   const [selected, setSelected] = useState<Entry>();
   const [detailError, setDetailError] = useState(false);
+  const chart = useRef<{ key: string; cells: Cell[] } | undefined>(undefined);
   const selection = useRef(0);
   const list = useRef<HTMLDivElement>(null);
 
@@ -228,19 +137,28 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
     if (!listening) return;
     let active = true;
     setBusy(true);
-    setError("");
+    setError(false);
     const range = { from: filter.from, to: filter.to };
-    Promise.all([api.list(filter), api.summary(range), api.gaps(range)])
-      .then(([page, summary, gaps]) => {
+    const key = JSON.stringify({ ...filter, cursor: undefined });
+    const histogram =
+      chart.current?.key === key ? chart.current.cells : api.histogram(filter);
+    Promise.all([
+      api.list(filter),
+      api.summary(range),
+      api.gaps(range),
+      histogram,
+    ])
+      .then(([page, summary, gaps, cells]) => {
         if (active) {
-          setData({ page, summary, gaps });
+          chart.current = { key, cells };
+          setData({ page, summary, gaps, cells, range });
           list.current?.scrollTo?.(0, 0);
         }
       })
       .catch(() => {
         if (active) {
           setData(undefined);
-          setError("Unable to read local history. Check storage and retry.");
+          setError(true);
         }
       })
       .finally(() => {
@@ -253,8 +171,15 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
 
   // A commit can race the first read. Only replace an empty view automatically.
   useEffect(() => {
-    if (changed && !busy && !filter.cursor && !data?.summary.hasHistory) {
+    if (
+      changed &&
+      !busy &&
+      !filter.cursor &&
+      data &&
+      !data.summary.hasHistory
+    ) {
       setChanged(false);
+      chart.current = undefined;
       setFilter((f) => ({ ...f }));
     }
   }, [busy, changed, filter, data]);
@@ -263,6 +188,7 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
     selection.current++;
     setSelected(undefined);
     setDetailError(false);
+    if (!next.cursor) chart.current = undefined;
     setFilter(next);
     setHistory(stack);
     if (!next.cursor) setChanged(false);
@@ -276,148 +202,317 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
       setInvalid(true);
     }
   }
-  async function select(id: string) {
-    const request = ++selection.current;
-    setDetailError(false);
-    setSelected(undefined);
-    try {
-      const event = await api.detail(id);
-      if (request === selection.current) setSelected(event);
-    } catch {
-      if (request === selection.current) setDetailError(true);
-    }
-  }
+  const select = useCallback(
+    async (id: string) => {
+      const request = ++selection.current;
+      setDetailError(false);
+      try {
+        const event = await api.detail(id);
+        if (request === selection.current) setSelected(event);
+      } catch {
+        if (request === selection.current) {
+          setSelected(undefined);
+          setDetailError(true);
+        }
+      }
+    },
+    [api],
+  );
   const summary = data?.summary;
   const page = data?.page;
   const last = status?.sources
     .flatMap((s) => (s.lastSuccessAt ? [s.lastSuccessAt] : []))
     .sort()
     .at(-1);
+  const [dialog, setDialog] = useState<"settings" | "coverage" | "range">();
+  const modal = useRef<HTMLDialogElement>(null);
+  const [bounds, setBounds] = useState({ from: form.from, to: form.to });
+  const [lang, setLang] = useState<Language>(systemLanguage);
+  const [languageError, setLanguageError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const l = useMemo(() => locale(lang), [lang]);
+  const { t } = l;
+  useEffect(() => {
+    let active = true;
+    api
+      .language?.()
+      .then((v) => {
+        if (active) setLang(v);
+      })
+      .catch(() => {
+        if (active) setLanguageError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  useEffect(() => {
+    if (dialog) modal.current?.showModal();
+    else if (modal.current?.open) modal.current.close();
+  }, [dialog]);
+  function close() {
+    selection.current++;
+    setSelected(undefined);
+    setDetailError(false);
+  }
+  const dateLabel =
+    form.from === today().from && form.to === today().to
+      ? t("today")
+      : l.day(form.from) === l.day(form.to)
+        ? l.day(form.from) +
+          " · " +
+          form.from.slice(11) +
+          " – " +
+          form.to.slice(11)
+        : l.day(form.from) + " – " + l.day(form.to);
+  const paused = status?.state === "paused";
+  const toggle = paused ? "resume" : "pause";
+  const state = demo ? "preview" : (status?.state ?? "unknown");
   return (
-    <main>
-      {demo && (
-        <strong className="demo">Demo / sample events — not your PC</strong>
-      )}
-      <header>
-        <h1>What Happened?</h1>
-        <div role="status">
-          <strong>
-            {demo
-              ? "Preview"
-              : "Windows · " + (status?.state ?? "status unknown")}
-          </strong>
-          {status?.storageError && " · Storage unavailable"}
-          {last && <small>Last success {stamp(last)}</small>}
-        </div>
-        {!demo && api.toggleRecording && (
-          <button
-            disabled={!status || status.storageError || status.state === "starting"}
-            onClick={() => {
-              setRecordingError(false);
-              void api.toggleRecording?.().catch(() => setRecordingError(true));
+    <main
+      onKeyDown={(ev) => {
+        if (ev.key === "Escape" && !dialog) close();
+      }}
+    >
+      {demo && <div className="demo">{t("demo")}</div>}
+      <div className="shell">
+        <nav>
+          <h1>
+            <Icon name="logo" />
+            <span>What Happened?</span>
+          </h1>
+          <div className="caption">{t("categories")}</div>
+          {(["all", ...categories] as const).map((k) => (
+            <button
+              key={k}
+              aria-label={t(k)}
+              title={t(k)}
+              aria-pressed={(filter.category ?? "all") === k}
+              onClick={() => apply({ ...form, category: k === "all" ? "" : k })}
+            >
+              <Icon name={k} />
+              <span>{t(k)}</span>
+            </button>
+          ))}
+          <div className="bottom">
+            <button
+              title={t("coverage")}
+              aria-label={t("coverage")}
+              onClick={() => setDialog("coverage")}
+            >
+              <Icon name="coverage" />
+              <span>{t("coverage")}</span>
+              {summary?.hasGaps && <small title={t("gaps")}>{t("gaps")}</small>}
+            </button>
+            <button
+              title={t("settings")}
+              aria-label={t("settings")}
+              onClick={() => setDialog("settings")}
+            >
+              <Icon name="settings" />
+              <span>{t("settings")}</span>
+            </button>
+            <div className="recorder">
+              <button
+                className={"level " + state}
+                aria-label={t(state)}
+                title={t(state)}
+                onClick={() => setDialog("coverage")}
+              >
+                <span role="status">{t(state)}</span>
+              </button>
+              {!demo && api.toggleRecording && (
+                <button
+                  disabled={
+                    !status || status.storageError || state === "starting"
+                  }
+                  title={t(toggle)}
+                  aria-label={t(toggle)}
+                  onClick={() => {
+                    setRecordingError(false);
+                    void api
+                      .toggleRecording?.()
+                      .catch(() => setRecordingError(true));
+                  }}
+                >
+                  <Icon name={toggle} />
+                </button>
+              )}
+            </div>
+          </div>
+        </nav>
+        <section className="work">
+          <form
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              apply(form);
             }}
           >
-            {status?.state === "paused" ? "Resume recording" : "Pause recording"}
-          </button>
-        )}
-        <button onClick={() => navigate({ ...filter, cursor: undefined })}>
-          {changed ? "Updates available · Refresh" : "Refresh"}
-        </button>
-        {!demo && api.quit && (
-          <button onClick={() => void api.quit?.().catch(() => setQuitError(true))}>
-            Quit
-          </button>
-        )}
-      </header>
-      {statusError && (
-        <p role="alert">Cannot read recorder status. Retrying…</p>
-      )}
-      {notificationError && (
-        <p role="alert">
-          Live notifications unavailable. Refresh to check for changes.
-        </p>
-      )}
-      {recordingError && <p role="alert">Could not change the recording state.</p>}
-      {quitError && <p role="alert">Could not quit the application.</p>}
-      <Coverage
-        status={status}
-        gaps={data?.gaps ?? []}
-        hasGaps={!!summary?.hasGaps}
-      />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply(form);
-        }}
-      >
-        {(["from", "to"] as const).map((k) => (
-          <label key={k}>
-            {k === "from" ? "From (local)" : "Until (exclusive)"}
-            <input
-              required
-              type="datetime-local"
-              value={form[k]}
-              onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-            />
-          </label>
-        ))}
-        {(["category", "severity"] as const).map((k) => (
-          <label key={k}>
-            {k === "category" ? "Category" : "Severity"}
-            <select
-              value={form[k]}
-              onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+            <div className="control search">
+              <Icon name="search" />
+              <input
+                type="search"
+                aria-label={t("search")}
+                maxLength={200}
+                placeholder={t("placeholder")}
+                value={form.search}
+                onChange={(ev) => setForm({ ...form, search: ev.target.value })}
+              />
+              <button aria-label={t("apply")} title={t("apply")}>
+                <Icon name="enter" />
+              </button>
+            </div>
+            <button
+              type="button"
+              className="control date"
+              title={l.stamp(filter.from) + " – " + l.stamp(filter.to)}
+              onClick={() => {
+                setBounds({ from: form.from, to: form.to });
+                setInvalid(false);
+                setDialog("range");
+              }}
             >
-              <option value="">All</option>
-              {(k === "category" ? categories : severities).map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <label className="search">
-          Search
-          <input
-            type="search"
-            maxLength={200}
-            placeholder="Provider, title or event ID"
-            value={form.search}
-            onChange={(e) => setForm({ ...form, search: e.target.value })}
-          />
-        </label>
-        <button className="primary">Apply</button>
-        <button type="button" onClick={() => apply(today())}>
-          Clear · Today
-        </button>
-      </form>
-      {invalid && (
-        <p role="alert">
-          Choose valid local times with the start before the end.
-        </p>
-      )}
-      {error && (
-        <p role="alert">
-          {error} <button onClick={() => navigate({ ...filter })}>Retry</button>
-        </p>
-      )}
-      {busy && <span role="status">Loading history…</span>}
-      {summary && (
-        <section className="counts">
-          <span>
-            All in range · {stamp(filter.from)} – {stamp(filter.to)}
-          </span>
-          <b>{summary.count} events</b>
-          <span>{summary.warnings} warnings</span>
-          <span>{summary.errors} errors</span>
-          <span>{summary.critical} critical</span>
-        </section>
-      )}
-      <section className="workspace" aria-busy={busy}>
-        <section className="timeline">
-          <div className="bar">
-            <h2>Timeline</h2>
+              <Icon name="date" />
+              <span>{dateLabel}</span>
+              <Icon name="down" />
+            </button>
+            <label className="control">
+              <Icon name="levels" />
+              <select
+                aria-label={t("severity")}
+                value={form.severity}
+                onChange={(ev) => apply({ ...form, severity: ev.target.value })}
+              >
+                <option value="">{t("levels")}</option>
+                {severities.map((s) => (
+                  <option key={s} value={s}>
+                    {t(s)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              title={t("clear")}
+              aria-label={t("clear")}
+              onClick={() => apply(today())}
+            >
+              <Icon name="clear" />
+            </button>
+            <button
+              type="button"
+              title={t("refresh")}
+              aria-label={t("refresh")}
+              onClick={() => navigate({ ...filter, cursor: undefined })}
+            >
+              <Icon name="refresh" />
+            </button>
+          </form>
+          {changed && (
+            <button
+              className="updates"
+              onClick={() => navigate({ ...filter, cursor: undefined })}
+            >
+              {t("updates")} · {t("refresh")}
+            </button>
+          )}
+          {[
+            statusError && "statusError",
+            notificationError && "notificationError",
+            recordingError && "recordingError",
+            quitError && "quitError",
+            status?.storageError && "storage",
+            detailError && "detailError",
+            languageError && !dialog && "saveError",
+          ].map(
+            (k) =>
+              k && (
+                <p role="alert" key={k}>
+                  {l.value(k)}
+                </p>
+              ),
+          )}
+          {error && (
+            <p role="alert">
+              {t("readError")}{" "}
+              <button onClick={() => navigate({ ...filter })}>
+                {t("retry")}
+              </button>
+            </p>
+          )}
+          <div className="workspace" aria-busy={busy}>
+            <section className="timeline">
+              {data && (
+                <Histogram
+                  cells={data.cells}
+                  range={data.range}
+                  l={l}
+                  selected={selected?.occurredAt}
+                />
+              )}
+              <div className="rows" ref={list}>
+                <div className="columns">
+                  <span>{t("time")}</span>
+                  <span>{t("category")}</span>
+                  <span>{t("severity")}</span>
+                  <span>{t("message")}</span>
+                </div>
+                {busy && <p role="status">{t("loading")}</p>}
+                {!busy && page && !page.items.length && (
+                  <p>
+                    {summary?.hasHistory ? t("noMatch") : t("empty")}{" "}
+                    {status?.state !== "recording" && !demo && t("check")}
+                  </p>
+                )}
+                <Rows
+                  page={page}
+                  l={l}
+                  busy={busy}
+                  selectedId={selected?.id}
+                  select={select}
+                />
+              </div>
+            </section>
+            {selected && (
+              <Inspector
+                e={selected}
+                l={l}
+                close={close}
+                nearby={() => {
+                  const ms = Date.parse(selected.occurredAt);
+                  apply({
+                    ...today(),
+                    from: local(new Date(ms - 300000)),
+                    to: local(new Date(ms + 360000)),
+                  });
+                }}
+              />
+            )}
+          </div>
+          <footer>
+            {summary && (
+              <div className="counts">
+                <span>
+                  {t("total")} <b>{summary.count.toLocaleString(lang)}</b>
+                </span>
+                <span className="level warning">
+                  {t("warnings")} {summary.warnings.toLocaleString(lang)}
+                </span>
+                <span className="level error">
+                  {t("errors")} {summary.errors.toLocaleString(lang)}
+                </span>
+                <span className="level critical">
+                  {t("criticals")} {summary.critical.toLocaleString(lang)}
+                </span>
+              </div>
+            )}
             <button
               disabled={busy || !history.length}
+              title={t("newer")}
+              aria-label={t("newer")}
               onClick={() =>
                 navigate(
                   { ...filter, cursor: history.at(-1) },
@@ -425,11 +520,13 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
                 )
               }
             >
-              Newer
+              <Icon name="left" />
             </button>
-            <span>Page {history.length + 1}</span>
+            {t("page")} {history.length + 1}
             <button
               disabled={busy || !page?.nextCursor}
+              title={t("older")}
+              aria-label={t("older")}
               onClick={() =>
                 navigate({ ...filter, cursor: page?.nextCursor ?? undefined }, [
                   ...history,
@@ -437,65 +534,191 @@ export function App({ api, demo = false }: { api: Api; demo?: boolean }) {
                 ])
               }
             >
-              Older
+              <Icon name="right" />
             </button>
-          </div>
-          <div className="rows" ref={list}>
-            {!busy && page && !page.items.length && (
-              <p>
-                {summary?.hasHistory
-                  ? "No events match these filters."
-                  : "No stored events yet."}{" "}
-                {status?.state !== "recording" &&
-                  !demo &&
-                  "Check source coverage."}
-              </p>
-            )}
-            {page?.items.map((e, i) => (
-              <Fragment key={e.id}>
-                {(!i || day(page.items[i - 1]) !== day(e)) && <h3>{day(e)}</h3>}
-                <button
-                  className="row"
-                  aria-pressed={selected?.id === e.id}
-                  disabled={busy}
-                  onClick={() => void select(e.id)}
-                >
-                  <time dateTime={e.occurredAt}>{clock(e)}</time>
-                  <span className={e.severity}>{e.severity}</span>
-                  <span>
-                    {e.title}
-                    <small>
-                      {e.category}{e.source === "windows_event_log" ? ` · Record ${e.sourceRecordId}` : ` · ${e.provider}`}
-                    </small>
-                  </span>
-                </button>
-              </Fragment>
-            ))}
-          </div>
+          </footer>
         </section>
-        {selected ? (
-          <Evidence
-            event={selected}
-            nearby={() => {
-              const t = Date.parse(selected.occurredAt);
-              apply({
-                ...today(),
-                from: local(new Date(t - 300000)),
-                to: local(new Date(t + 360000)),
-              });
-            }}
-          />
-        ) : (
-          <aside>
-            <h2>Event details</h2>
-            {detailError ? (
-              <p role="alert">Could not load this record. Refresh history.</p>
-            ) : (
-              <p>Select an event to inspect its source and timestamps.</p>
-            )}
-          </aside>
+      </div>
+      <dialog
+        ref={modal}
+        aria-labelledby="modal-title"
+        onCancel={() => setDialog(undefined)}
+      >
+        {dialog && (
+          <>
+            <header>
+              <h2 id="modal-title">{t(dialog)}</h2>
+              <button
+                aria-label={t("close")}
+                onClick={() => setDialog(undefined)}
+              >
+                <Icon name="close" />
+              </button>
+            </header>
+            <div className="content">
+              {dialog === "settings" ? (
+                <>
+                  <label>
+                    {t("language")}
+                    <select
+                      value={lang}
+                      disabled={saving}
+                      onChange={async (ev) => {
+                        const v = ev.target.value as Language;
+                        setSaving(true);
+                        setLanguageError(false);
+                        try {
+                          await api.setLanguage?.(v);
+                          setLang(v);
+                        } catch {
+                          setLanguageError(true);
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                    >
+                      <option value="en">English</option>
+                      <option value="ru">Русский</option>
+                    </select>
+                  </label>
+                  {languageError && <p role="alert">{t("saveError")}</p>}
+                  {!demo && api.quit && (
+                    <button
+                      className="control"
+                      onClick={() => {
+                        setDialog(undefined);
+                        void api.quit?.().catch(() => setQuitError(true));
+                      }}
+                    >
+                      {t("quit")}
+                    </button>
+                  )}
+                </>
+              ) : dialog === "range" ? (
+                <>
+                  {(["from", "to"] as const).map((k) => (
+                    <label key={k}>
+                      {t(k)}
+                      <input
+                        type="datetime-local"
+                        value={bounds[k]}
+                        onChange={(ev) =>
+                          setBounds({ ...bounds, [k]: ev.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                  {invalid && <p role="alert">{t("invalid")}</p>}
+                  <button
+                    className="control"
+                    onClick={() => {
+                      setDialog(undefined);
+                      apply({ ...form, from: today().from, to: today().to });
+                    }}
+                  >
+                    {t("today")}
+                  </button>
+                  <button
+                    className="control"
+                    onClick={() => {
+                      try {
+                        query({ ...form, ...bounds });
+                        apply({ ...form, ...bounds });
+                        setDialog(undefined);
+                      } catch {
+                        setInvalid(true);
+                      }
+                    }}
+                  >
+                    {t("apply")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>{t("scope")}</p>
+                  <p>{t("limits")}</p>
+                  {last && (
+                    <p>
+                      {t("last")} · {l.stamp(last)}
+                    </p>
+                  )}
+                  {status?.sources.map((s) => (
+                    <section key={s.sourceKey}>
+                      <b>
+                        {s.sourceKey} · {t(s.state)}
+                      </b>{" "}
+                      {s.lastErrorCode && l.reason(s.lastErrorCode)}
+                      <p>
+                        {t("last")} ·{" "}
+                        {s.lastSuccessAt
+                          ? l.stamp(s.lastSuccessAt)
+                          : t("unknown")}
+                      </p>
+                    </section>
+                  ))}
+                  <p>{t("gapNote")}</p>
+                  {data?.gaps.length ? (
+                    data.gaps.map((g, i) => (
+                      <p key={i}>
+                        {g.sourceKey} · {l.reason(g.reasonCode)}
+                        <br />
+                        {g.startedAt && l.stamp(g.startedAt) + " – "}
+                        {l.stamp(g.detectedAt)}
+                      </p>
+                    ))
+                  ) : (
+                    <p>{t(summary?.hasGaps ? "outside" : "noGaps")}</p>
+                  )}
+                </>
+              )}
+            </div>
+          </>
         )}
-      </section>
+      </dialog>
     </main>
   );
 }
+
+const Rows = memo(function Rows({
+  page,
+  l,
+  busy,
+  selectedId,
+  select,
+}: {
+  page?: Page;
+  l: ReturnType<typeof locale>;
+  busy: boolean;
+  selectedId?: string;
+  select: (id: string) => Promise<void>;
+}) {
+  const { t } = l;
+  const titles = useMemo(() => page?.items.map(l.title) ?? [], [page, l]);
+  return (
+    <>
+      {page?.items.map((e, i) => (
+        <Fragment key={e.id}>
+          {(!i ||
+            l.day(page.items[i - 1].occurredAt) !== l.day(e.occurredAt)) && (
+            <div className="day">{l.day(e.occurredAt)}</div>
+          )}
+          <button
+            className="row"
+            title={titles[i]}
+            aria-pressed={selectedId === e.id}
+            disabled={busy}
+            onClick={() => void select(e.id)}
+          >
+            <time dateTime={e.occurredAt}>{l.time(e.occurredAt)}</time>
+            <span>
+              <Icon name={e.category} />
+              {t(e.category)}
+            </span>
+            <span className={"level " + e.severity}>{t(e.severity)}</span>
+            <span>{titles[i]}</span>
+          </button>
+        </Fragment>
+      ))}
+    </>
+  );
+});

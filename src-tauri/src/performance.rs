@@ -121,12 +121,24 @@ fn benchmark_history() {
         "provider",
         "no match",
         "summary",
+        "histogram",
     ] {
         let mut times = vec![];
         for _ in 0..50 {
             let t = Instant::now();
             let db = read();
-            if kind == "summary" {
+            if kind == "histogram" {
+                let cells = db::histogram(
+                    &db,
+                    Filter {
+                        from: Some(from),
+                        to: Some(to),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                assert_eq!(cells.iter().map(|cell| cell.2).sum::<u32>(), 100000);
+            } else if kind == "summary" {
                 assert_eq!(db::summary(&db, from, to).unwrap().count, 100000)
             } else {
                 let mut f = Filter {

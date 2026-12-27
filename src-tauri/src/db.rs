@@ -223,10 +223,9 @@ fn bounds(from: Option<DateTime<Utc>>, to: Option<DateTime<Utc>>) -> ApiResult<(
         Ok((a, b))
     }
 }
-pub fn list(db: &Connection, f: Filter) -> ApiResult<Page> {
-    let (from, to) = bounds(f.from, f.to)?;
+fn filtered(f: &Filter) -> ApiResult<(String, String, Option<u32>)> {
     let limit = f.limit.unwrap_or(50);
-    let term = f.search.unwrap_or_default();
+    let term = f.search.as_deref().unwrap_or_default();
     if !(1..=200).contains(&limit)
         || term.chars().count() > 200
         || term.contains('\0')
@@ -241,23 +240,13 @@ pub fn list(db: &Connection, f: Filter) -> ApiResult<Page> {
     {
         return Err("invalid_filter");
     }
-    let (ms, id) = match f.cursor {
-        Some(c) => (c.occurred_at_ms, positive(&c.id)?),
-        None => (i64::MAX, i64::MAX),
-    };
     let pattern = format!(
         "%{}%",
         term.replace('!', "!!")
             .replace('%', "!%")
             .replace('_', "!_")
     );
-    // Keep a simple index range at the cursor even for deep pages. The tuple
-    // comparison still distinguishes records inside the last millisecond.
-    let to = to.min(ms.saturating_add(1));
-    let mut sql = String::from(
-        "SELECT * FROM events WHERE occurred_at_ms>=?1 AND occurred_at_ms<?2
-        AND (occurred_at_ms,id)<(?3,?4)",
-    );
+    let mut sql = String::from(" FROM events WHERE occurred_at_ms>=?1 AND occurred_at_ms<?2");
     // Only fixed clauses are appended. OR-with-NULL prevents SQLite from seeking
     // directly into the severity and category indexes.
     if f.category.is_some() {
@@ -269,8 +258,74 @@ pub fn list(db: &Connection, f: Filter) -> ApiResult<Page> {
     if !term.is_empty() {
         sql.push_str(" AND (title LIKE ?8 ESCAPE '!' OR (source='windows_event_log' AND source_event_id=?7) OR (source<>'windows_event_log' AND source_record_id LIKE ?8 ESCAPE '!'))");
     }
-    sql.push_str(" ORDER BY occurred_at_ms DESC,id DESC LIMIT ?9");
+
     let exact_id = term.parse::<u32>().ok().filter(|n| n.to_string() == term);
+    Ok((sql, pattern, exact_id))
+}
+
+// Same predicates as the timeline, without a cursor. Only populated cells cross IPC.
+pub fn histogram(db: &Connection, f: Filter) -> ApiResult<Vec<(u32, String, u32)>> {
+    let (clause, pattern, exact_id) = filtered(&f)?;
+    let (Some(a), Some(b)) = (f.from, f.to) else {
+        return Err("invalid_range");
+    };
+    let (from, to) = bounds(Some(a), Some(b))?;
+    // For the common view, use covering severity/time index ranges instead
+    // of sorting every retained record into a temporary GROUP BY tree.
+    if f.category.is_none() && f.search.as_deref().unwrap_or_default().is_empty() {
+        let mut count=db.prepare("SELECT count(*) FROM events WHERE severity=?1 AND occurred_at_ms>=?2 AND occurred_at_ms<?3").map_err(|_|"storage")?;
+        let mut cells = Vec::new();
+        // Round up to the first integer timestamp belonging to each bucket.
+        let edge = |i: u32| from + ((to - from) * i64::from(i) + 95) / 96;
+        for level in ["info", "warning", "error", "critical", "unknown"] {
+            if f.severity.as_deref().is_some_and(|s| s != level) {
+                continue;
+            }
+            for i in 0..96 {
+                let n: u32 = count
+                    .query_row(params![level, edge(i), edge(i + 1)], |r| r.get(0))
+                    .map_err(|_| "storage")?;
+                if n > 0 {
+                    cells.push((i, level.to_owned(), n));
+                }
+            }
+        }
+        return Ok(cells);
+    }
+    let sql = format!(
+        "SELECT min(95,CAST((occurred_at_ms-?1)*96.0/(?2-?1) AS INTEGER)),severity,count(*) {clause} GROUP BY 1,2"
+    );
+    let mut stmt = db.prepare(&sql).map_err(|_| "storage")?;
+    let values = params![
+        from,
+        to,
+        None::<i64>,
+        None::<i64>,
+        f.category,
+        f.severity,
+        exact_id,
+        pattern
+    ];
+    let n = stmt.parameter_count();
+    stmt.query_map(&values[..n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|_| "storage")?
+        .collect::<Result<_>>()
+        .map_err(|_| "storage")
+}
+
+pub fn list(db: &Connection, f: Filter) -> ApiResult<Page> {
+    let (clause, pattern, exact_id) = filtered(&f)?;
+    let (from, to) = bounds(f.from, f.to)?;
+    let limit = f.limit.unwrap_or(50);
+    let (ms, id) = match f.cursor {
+        Some(c) => (c.occurred_at_ms, positive(&c.id)?),
+        None => (i64::MAX, i64::MAX),
+    };
+    // Seek directly to the cursor, including ties inside its millisecond.
+    let to = to.min(ms.saturating_add(1));
+    let sql = format!(
+        "SELECT * {clause} AND (occurred_at_ms,id)<(?3,?4) ORDER BY occurred_at_ms DESC,id DESC LIMIT ?9"
+    );
     let mut stmt = db.prepare_cached(&sql).map_err(|_| "storage")?;
     let mut items = stmt
         .query_map(

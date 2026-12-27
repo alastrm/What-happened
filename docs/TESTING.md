@@ -101,3 +101,14 @@ Run in a clean dedicated test account or test machine when practical. First foll
 - Native tests: evidence + skipped checks.
 - Known gaps: source coverage, permissions, performance targets not measured, UI refs pending.
 - Next milestone: only after M1 acceptance is adequately verified.
+
+## Explorer and language checks
+
+1. Start the fixture and check the permanent demo label. Open an event and confirm its highlighted interval. Change language in Settings, close the dialog, reload and confirm the preference. Check category and severity, empty results, invalid local time ranges, clear and cursor navigation.
+2. Test both languages at 1440, 1140 and 720 logical pixels wide. Focus the inspector divider and use Left and Right, then test dragging. Escape dismisses details. Unknown source fields should have a localized fallback. Check technical names and UTC text against the source.
+3. On Windows verify that the first desktop start follows the current Windows display language (English fallback). Switch language, inspect the tray, close and reopen the window and restart the process. Check that pause and resume labels follow actual recording state. Verify the read-only history and the absence of demo rows.
+4. Run the 100k benchmark in PERFORMANCE.md separately from compilation. It verifies that the histogram sums to 100,000 across pages. Check the filtered aggregate separately with the Rust histogram test.
+
+Browser verification used Chrome with the labeled fixture. Captures at 1440 × 900 are in [the UI guide](UI.md). The browser exercise switched languages, resized the inspector by keyboard, reloaded with Russian selected, filtered System and rejected a reversed interval. Frontend typecheck, lint, build and eight Vitest cases passed. No screenshot uses personal history.
+
+On Windows build 26300 the expanded Rust test run passed 24 cases, including native USB and audio registration, Event Log resume, worker restart and recovery. The 100k release test passed separately. The long sampler and autostart registry round trip were skipped for this UI pass. Rust formatting and Clippy with warnings denied passed. Windows release smoke checks before and after the final histogram optimization showed Russian from the Windows preference, the recording state, event distribution, stored timeline and Settings. Quit stopped the process. Desktop language switching and native tray translations still need interactive confirmation. No physical device transitions were generated.

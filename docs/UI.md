@@ -1,27 +1,24 @@
-# Functional frontend brief (visual references pending)
+# Event explorer
 
-This is a desktop utility, not a marketing website or mobile dashboard. The final design will be specified separately after reference selection. M1 needs an uncomplicated, readable, keyboard-accessible interface.
+The owner supplied Better Stack’s log explorer as the density and layout reference. What Happened? keeps its Windows frame, native tray and local investigation workflow. The waveform mark, category rail, severity scale and time marker belong to this app. No remote assets, chart library, motion loop or extra frontend runtime.
 
-## Screens and flows
-Single main investigation window. Avoid implementing elaborate navigation for empty future sections.
+## Reading history
 
-- Header / status: What Happened?, actual recording status (Recording / Starting / Paused / Degraded / Unavailable / Stopped), mode, last successful update, and access to details on partial coverage.
-- Summary: Events, Warnings, Errors, Critical for the selected or explicitly labeled "Today" range. Optional compact; not mandatory giant cards. Values come from the same backend filter/range semantics as labeled.
-- Timeline: default today (local midnight to next midnight), most recent first, stable timestamps, category + factual title, severity and provider/process/detail when useful. Show date separators and local time with seconds. Keep accessible contrast; severity not indicated by color alone.
-- Filters: date/time range, category, severity, search, clear filters. Only offer implemented or actually populated categories; explain scope. Debounce search if needed. Fetch pages from Rust, do not download the complete history.
-- Event details: selecting a row opens an adjacent panel or inline detail, showing precise local timestamp (optionally UTC), provider, channel, event ID, source, reported severity, process/device when actually known, safe metadata, and nearby records via a time window. Facts first, no fake advice. Missing fields display as unknown or are omitted.
-- Source status / coverage: list active collector health and discovered gaps. Distinguish an empty filtered timeline from no stored data, source unavailable, storage error, loading, and demo mode. Offer a real retry where appropriate; do not provide inert controls.
-- Future: incidents, settings/tray controls, export. Do not put nonfunctional buttons or fake incident cards in the initial shell.
+- Start with the local calendar day. Select a category in the left rail or a severity in the toolbar to apply it immediately. Press Enter in search or click the return arrow. Use the date button for local start and exclusive end. The crossed filter restores today and clears search, category and severity.
+- The histogram counts matching records across all pages. Each of 96 equal elapsed-time intervals stacks source severities. Hover for the local interval, total and breakdown. The selected record marks its interval. Empty intervals can include future time or missing coverage. They do not establish that nothing occurred.
+- The bottom strip retains the original totals for the entire date range, independent of other filters. Page arrows use the existing time and ID cursor. New commits offer refresh without moving the current selection. Initial empty history can refresh automatically.
+- Rows use 36 px spacing, local date separators and millisecond timestamps. Click or keyboard-activate a row to read precise UTC values, provenance and available device fields. Drag the left edge of the inspector or focus it and use Left/Right in 16 px steps. Close with Escape or the close button. Nearby events resets filters to the surrounding minutes across all sources.
+- At narrow desktop sizes navigation becomes a labeled icon rail. The inspector overlays the table where needed. Narrow tables keep time, severity and event text, with category in the inspector. The minimum native window is 720 × 520.
+- Source coverage shows each source, last success, errors and up to 50 gaps intersecting the selected period. The status indicator opens the same view. The adjacent pause/resume button controls recording. Settings includes language and desktop Quit. Closing the window still releases the UI and keeps the recorder in the tray.
 
-## Functional states
-Loading without flicker; real empty; no filter results; permission/unavailable error; stale bookmark or gap warning; degraded capture; write error; fixture preview. The fixture mode has a persistent visible "Demo / sample events — not your PC" marker. Native live mode never silently falls back to fixture samples.
+## Language and evidence
 
-## Interaction
-- Desktop-first and resizable, usable at narrow desktop window sizes; vertical scrolling with keyboard and focus management.
-- Selecting a later event shouldn't discard current filters. New events should not unexpectedly yank a user inspecting old history; offer update/refresh indication or preserve scroll.
-- Times displayed in local time with date and timezone context when investigating; no guessed actual incident time.
-- All control labels and actions documented in English initially; maintain straightforward wording. UI locale can be revisited.
-- Inputs and event strings are plain text, never raw HTML. Use accessible labels, visible focus, and sensible error messages.
+On first desktop start Rust reads the current Windows UI language, selects Russian for Russian and English otherwise, and saves the preference in the local application data directory alongside history. Settings changes apply to the window and tray without restarting collection. This survives destruction of the InPrivate WebView. Fixture preferences use browser storage only.
 
-## Visual direction
-Pending owner-provided/selected references. Use neutral temporary theme tokens (surface, border, text, muted, severity, accent, spacing) as changeable CSS variables. No brand imitation, UI copy of another app, excessive decorative gradients or charts. Avoid placeholder content that looks live. Final visual design is not a prerequisite to implement the data flow and test it.
+The UI translates generated descriptions, severity and category names, health and gap reasons. Technical IDs, providers, channel keys, device strings and precise UTC evidence remain unchanged. M1 does not collect publisher message bodies. Search still matches the original stored title, numeric event ID and native identifier. A translated phrase need not match the original English title. The native date input and its popup can follow the runtime locale.
+
+## Screenshots
+
+These are labeled browser fixtures, with no private Windows history. Run npm run fixture to reproduce them.
+
+[English](screenshots/en.png) · [Русский](screenshots/ru.png)

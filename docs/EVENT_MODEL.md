@@ -88,3 +88,7 @@ Incident: id, rule_id, rule_version, start/end UTC, title, explanation, confiden
 - Example: USB audio interface detach -> same identified audio endpoint unavailable -> default endpoint changes within a short window. If identities cannot be linked, state only that signals occurred near each other. If data conflicts or coverage is incomplete, reduce certainty or abstain.
 - Avoid invented confidence percentages. Do not label unexpected-shutdown records as proof of a specific root cause.
 - Re-evaluate bounded windows for late events, deduplicate incident fingerprints, don't delete underlying evidence; retention must remove/mark expired references explicitly.
+
+## Explorer IPC
+
+`histogram({filter})` requires both bounds. It ignores cursor and page size for aggregation and returns sparse triples of zero-based bucket (0–95), severity key and count. The chart and page use separate read snapshots. A concurrent commit may become visible on refresh. `get_language()` and `set_language({language})` accept only the English and Russian language codes en and ru. These changes require no event migration.

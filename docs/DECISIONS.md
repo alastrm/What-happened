@@ -28,5 +28,7 @@ Record changes below instead of silently drifting from the user request.
 | D022 | M2 destroys its window on close and retains the tray and writer | Open or a second launch creates a fresh WebView. Tauri single-instance and autostart plugins keep process and sign-in behavior within Windows user scope. |
 | D023 | SQLite schema 2 persists recorder pause and resume boundaries | Save a timed gap for each source. Resume uses current Event Log high-water bookmarks and a timestamp cutoff. If a boundary is unavailable, start that channel with future events and disclose the gap. |
 | D024 | PnP and Core Audio callbacks feed a 256-notice queue | Keep work off callback threads. Resolve only notified identities, batch writes, and show overflow as a coverage gap. Default routes are tracked independently by direction and Windows role. |
+| D025 | Owner-selected dark log explorer and English/Russian UI supersede D008–009 | Keep the original source evidence. Persist one language preference in Rust for the tray and temporary WebView. |
+| D026 | Aggregate 96 severity buckets with the same predicates as the timeline | Bound IPC payload and avoid loading all events. Keep M1 range totals and skip histogram reads on forward pagination. |
 
 Amend with date, rationale, considered alternatives and user decision if relevant. Defaults above are design choices, not measured implementation facts.
